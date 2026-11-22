@@ -1294,7 +1294,7 @@ public class GameBootstrap : MonoBehaviour
         return t;
     }
 
-    // PREGUNTAS Y RESPUESTAS
+    // PREGUNTAS Y RESPUESTA
 
     public void Message(string s)
     {
@@ -1425,5 +1425,5 @@ public class GameBootstrap : MonoBehaviour
         if (objective)
             objective.text =
                 "Objetivo: recoge 3 recuerdos y completa 3 retos culturales. Controles: WASD/Flechas · E/Espacio";
-    }
+    } 
 }
