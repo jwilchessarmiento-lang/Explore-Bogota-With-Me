@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 
 public class GameBootstrap : MonoBehaviour
 {
@@ -28,6 +29,11 @@ public class GameBootstrap : MonoBehaviour
     int active = -1;
     int feedbackMode = 0;
     bool[] done = new bool[3];
+
+    // Player opportunities: incorrect answers consume one chance.
+    const int maxOpportunities = 3;
+    int opportunities = maxOpportunities;
+    bool gameOver = false;
 
     // Historical clues
     bool[] cluesFound = new bool[3];
@@ -1696,7 +1702,7 @@ public class GameBootstrap : MonoBehaviour
 
     void Answer(int a)
     {
-        if (active < 0)
+        if (active < 0 || gameOver)
             return;
 
         int i = active;
@@ -1744,17 +1750,40 @@ public class GameBootstrap : MonoBehaviour
             if (audioOut && incorrectSound)
                 audioOut.PlayOneShot(incorrectSound);
 
+            opportunities = Mathf.Max(0, opportunities - 1);
+            UpdateHUD();
             feedback.color = new Color(1f, .55f, .45f);
-            feedback.text =
-                "✕ RESPUESTA INCORRECTA\nPuedes intentarlo otra vez.";
 
-            actionText.text = "Intentar de nuevo";
-            feedbackMode = 2;
+            if (opportunities <= 0)
+            {
+                gameOver = true;
+                feedback.text =
+                    "✕ TE QUEDASTE SIN OPORTUNIDADES\n" +
+                    "Puedes reiniciar la partida e intentarlo de nuevo.";
+                actionText.text = "Reiniciar partida";
+                feedbackMode = 3;
+            }
+            else
+            {
+                feedback.text =
+                    "✕ RESPUESTA INCORRECTA\n" +
+                    "Te quedan " + opportunities + " oportunidades.";
+                actionText.text = "Intentar de nuevo";
+                feedbackMode = 2;
+            }
         }
     }
 
     void ActionPressed()
     {
+        if (feedbackMode == 3)
+        {
+            // Reload the current scene to restart the complete experience.
+            Scene currentScene = SceneManager.GetActiveScene();
+            SceneManager.LoadScene(currentScene.name);
+            return;
+        }
+
         if (feedbackMode == 2)
         {
             for (int j = 0; j < 3; j++)
@@ -1786,7 +1815,8 @@ public class GameBootstrap : MonoBehaviour
         if (hud)
         {
             hud.text =
-                "BOGOTÁ EXPLORA CONMIGO   |   Recuerdos: " + found + "/3";
+                "BOGOTÁ EXPLORA CONMIGO   |   Recuerdos: " + found + "/3" +
+                "   |   Oportunidades: " + opportunities + "/" + maxOpportunities;
         }
 
         if (objective)
@@ -1794,6 +1824,7 @@ public class GameBootstrap : MonoBehaviour
             objective.text =
                 "Pistas: " + CountClues() + "/3"
                 + "   |   Recuerdos: " + found + "/3"
+                + "   |   Oportunidades: " + opportunities + "/" + maxOpportunities
                 + "   |   Completa los 3 retos culturales.";
         }
     }
