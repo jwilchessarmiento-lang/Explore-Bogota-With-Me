@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using System.Collections;
 
 public class GameBootstrap : MonoBehaviour
 {
@@ -11,7 +12,9 @@ public class GameBootstrap : MonoBehaviour
     Sprite groundSprite, grassSprite, plazaSprite, whiteSprite, markerSprite, puddleSprite;
 
     AudioClip sound, correctSound, incorrectSound, plazaMusic;
-    AudioSource audioOut, musicOut;
+    AudioClip victorySound, defeatSound, pauseSound, restartSound;
+    AudioSource audioOut, musicOut, uiAudioOut;
+    bool isRestarting = false;
 
     Text hud, objective, msg, question, feedback, prompt;
     Text[] choices = new Text[3];
@@ -137,9 +140,21 @@ public class GameBootstrap : MonoBehaviour
         incorrectSound = Resources.Load<AudioClip>("Audio/Answers/Incorrect");
         plazaMusic = Resources.Load<AudioClip>("Audio/Music/Plaza");
 
+        // Original interface sound effects generated for this project.
+        victorySound = Resources.Load<AudioClip>("Audio/Game/Victory");
+        defeatSound = Resources.Load<AudioClip>("Audio/Game/Defeat");
+        pauseSound = Resources.Load<AudioClip>("Audio/Game/Pause");
+        restartSound = Resources.Load<AudioClip>("Audio/Game/Restart");
+
         audioOut = gameObject.AddComponent<AudioSource>();
         audioOut.playOnAwake = false;
         audioOut.volume = 1f;
+
+        // UI sounds remain audible when AudioListener.pause is enabled.
+        uiAudioOut = gameObject.AddComponent<AudioSource>();
+        uiAudioOut.playOnAwake = false;
+        uiAudioOut.ignoreListenerPause = true;
+        uiAudioOut.volume = 1f;
 
         musicOut = gameObject.AddComponent<AudioSource>();
         musicOut.clip = plazaMusic;
@@ -157,6 +172,9 @@ public class GameBootstrap : MonoBehaviour
 
         if (!incorrectSound)
             Debug.LogWarning("No se encontró Audio/Answers/Incorrect.");
+
+        if (!victorySound || !defeatSound || !pauseSound || !restartSound)
+            Debug.LogWarning("Falta uno o más sonidos en Resources/Audio/Game. Revisa Victory, Defeat, Pause y Restart.");
 
         if (!player) Debug.LogError("No se encontró Art/Player");
         if (!houseA) Debug.LogError("No se encontró Art/Building1");
@@ -1372,11 +1390,18 @@ public class GameBootstrap : MonoBehaviour
         button.onClick.AddListener(action);
     }
 
+    void PlayUISound(AudioClip clip)
+    {
+        if (uiAudioOut && clip)
+            uiAudioOut.PlayOneShot(clip);
+    }
+
     void PauseGame()
     {
         if (!gameStarted || gameOver || isPaused || pausePanel == null)
             return;
 
+        PlayUISound(pauseSound);
         isPaused = true;
         pausePanel.SetActive(true);
         Time.timeScale = 0f;
@@ -1400,13 +1425,25 @@ public class GameBootstrap : MonoBehaviour
 
         AudioListener.pause = false;
         Time.timeScale = 1f;
+        PlayUISound(pauseSound);
     }
 
     void RestartGame()
     {
+        if (isRestarting)
+            return;
+
+        isRestarting = true;
         AudioListener.pause = false;
         Time.timeScale = 1f;
+        PlayUISound(restartSound);
+        StartCoroutine(RestartAfterSound());
+    }
 
+    IEnumerator RestartAfterSound()
+    {
+        // Realtime wait also works if the game was paused.
+        yield return new WaitForSecondsRealtime(.55f);
         Scene currentScene = SceneManager.GetActiveScene();
         SceneManager.LoadScene(currentScene.name);
     }
@@ -1482,6 +1519,7 @@ public class GameBootstrap : MonoBehaviour
 
         gameOver = true;
         isPaused = false;
+        PlayUISound(victory ? victorySound : defeatSound);
 
         if (playerController != null)
             playerController.CanMove = false;
@@ -1823,6 +1861,8 @@ public class GameBootstrap : MonoBehaviour
     {
         if (audioOut)
             audioOut.volume = value;
+        if (uiAudioOut)
+            uiAudioOut.volume = value;
     }
 
     // CONTROLS GUIDE
