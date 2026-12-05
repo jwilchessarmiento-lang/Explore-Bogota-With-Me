@@ -7,14 +7,10 @@ public class GameBootstrap : MonoBehaviour
     public static GameBootstrap Instance;
 
     Sprite player, houseA, houseB, tree, memory;
-    Sprite groundSprite, grassSprite, plazaSprite, whiteSprite, markerSprite;
+    Sprite groundSprite, grassSprite, plazaSprite, whiteSprite, markerSprite, puddleSprite;
 
-    AudioClip sound;
-    AudioClip correctSound;
-    AudioClip incorrectSound;
-    AudioClip plazaMusic;
-    AudioSource audioOut;
-    AudioSource musicOut;
+    AudioClip sound, correctSound, incorrectSound, plazaMusic;
+    AudioSource audioOut, musicOut;
 
     Text hud, objective, msg, question, feedback, prompt;
     Text[] choices = new Text[3];
@@ -22,11 +18,8 @@ public class GameBootstrap : MonoBehaviour
     GameObject panel, actionObject;
     Button actionButton;
     Text actionText;
-    GameObject promptBackground;
-    GameObject audioPanel;
-    GameObject controlsPanel;
-    Slider musicSlider;
-    Slider effectsSlider;
+    GameObject promptBackground, audioPanel, controlsPanel;
+    Slider musicSlider, effectsSlider;
 
     SpriteRenderer[] markerRenderers = new SpriteRenderer[3];
     TextMesh[] markerLabels = new TextMesh[3];
@@ -36,12 +29,22 @@ public class GameBootstrap : MonoBehaviour
     int feedbackMode = 0;
     bool[] done = new bool[3];
 
-    // Obstacles and restricted access.
+    // Historical clues
+    bool[] cluesFound = new bool[3];
+
+    string[] clueNames =
+    {
+        "Mapa antiguo",
+        "Pieza dorada",
+        "Documento histórico"
+    };
+
+    // Obstacles and restricted access
     SpriteRenderer accessGateRenderer;
     BoxCollider2D accessGateCollider;
     bool accessGateOpen = false;
 
-    // Main menu and player control.
+    // Main menu and player control
     PlayerController playerController;
     GameObject mainMenuPanel;
     bool gameStarted = false;
@@ -74,7 +77,6 @@ public class GameBootstrap : MonoBehaviour
 
     void Start()
     {
-        // CREAR EL ÁLBUM SI TODAVÍA NO EXISTE
         if (DiscoveryAlbum.Instance == null)
         {
             GameObject albumObject = new GameObject("DiscoveryAlbum");
@@ -95,17 +97,16 @@ public class GameBootstrap : MonoBehaviour
         houseB = Resources.Load<Sprite>("Art/Building2");
         tree = Resources.Load<Sprite>("Art/Tree");
         memory = Resources.Load<Sprite>("Art/Memory");
+
         sound = Resources.Load<AudioClip>("Audio/Collect/Collect");
         correctSound = Resources.Load<AudioClip>("Audio/Answers/Correct");
         incorrectSound = Resources.Load<AudioClip>("Audio/Answers/Incorrect");
         plazaMusic = Resources.Load<AudioClip>("Audio/Music/Plaza");
 
-        // Efectos de sonido: recuerdos y respuestas.
         audioOut = gameObject.AddComponent<AudioSource>();
         audioOut.playOnAwake = false;
         audioOut.volume = 1f;
 
-        // Música ambiental en un AudioSource independiente.
         musicOut = gameObject.AddComponent<AudioSource>();
         musicOut.clip = plazaMusic;
         musicOut.loop = true;
@@ -115,10 +116,11 @@ public class GameBootstrap : MonoBehaviour
         if (plazaMusic != null)
             musicOut.Play();
         else
-            Debug.LogWarning("No se encontró Audio/Music/Plaza. Revisa el nombre y la carpeta del MP3.");
+            Debug.LogWarning("No se encontró Audio/Music/Plaza.");
 
         if (!correctSound)
             Debug.LogWarning("No se encontró Audio/Answers/Correct.");
+
         if (!incorrectSound)
             Debug.LogWarning("No se encontró Audio/Answers/Incorrect.");
 
@@ -129,7 +131,7 @@ public class GameBootstrap : MonoBehaviour
         if (!memory) Debug.LogError("No se encontró Art/Memory");
     }
 
-    // TEXTURAS
+    // TEXTURES
 
     Sprite MakeTexture(int width, int height, Color baseColor,
         Color detailColor, int ppu)
@@ -181,7 +183,41 @@ public class GameBootstrap : MonoBehaviour
         );
     }
 
-    // MARCADOR CIRCULAR CON BORDE
+    Sprite MakePuddleSprite()
+    {
+        int size = 96;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+
+        Color edge = new Color(.10f, .30f, .39f, .88f);
+        Color water = new Color(.20f, .55f, .66f, .82f);
+        Color shine = new Color(.72f, .91f, .94f, .82f);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x - 48f) / 43f;
+                float dy = (y - 48f) / 25f;
+                float d = dx * dx + dy * dy;
+                Color c = Color.clear;
+
+                if (d <= 1f)
+                {
+                    c = d > .78f ? edge : water;
+                    if (x > 20 && x < 48 && y > 55 && y < 65 && d < .55f)
+                        c = shine;
+                }
+
+                tex.SetPixel(x, y, c);
+            }
+        }
+
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size),
+            new Vector2(.5f, .5f), 64, 0, SpriteMeshType.FullRect);
+    }
 
     Sprite MakeCircleSprite()
     {
@@ -201,14 +237,9 @@ public class GameBootstrap : MonoBehaviour
                 float distance = Mathf.Sqrt(dx * dx + dy * dy);
 
                 if (distance < 29)
-                {
-                    tex.SetPixel(x, y,
-                        distance > 25 ? outline : yellow);
-                }
+                    tex.SetPixel(x, y, distance > 25 ? outline : yellow);
                 else
-                {
                     tex.SetPixel(x, y, Color.clear);
-                }
             }
         }
 
@@ -247,6 +278,7 @@ public class GameBootstrap : MonoBehaviour
 
         whiteSprite = MakeSolid(Color.white);
         markerSprite = MakeCircleSprite();
+        puddleSprite = MakePuddleSprite();
     }
 
     GameObject SpriteObj(string n, Sprite s, Vector2 p,
@@ -283,7 +315,8 @@ public class GameBootstrap : MonoBehaviour
         g.AddComponent<BoxCollider2D>();
     }
 
-    // ROADWORK BARRIERS: the player must find another route around them.
+    // ROADWORK BARRIERS
+
     void RoadBarrier(string n, Vector2 p, float width)
     {
         var barrier = ColoredBlock(
@@ -298,9 +331,11 @@ public class GameBootstrap : MonoBehaviour
         collider.size = new Vector2(1f, 1f);
 
         int stripeCount = Mathf.Max(3, Mathf.RoundToInt(width * 2f));
+
         for (int i = 0; i < stripeCount; i++)
         {
             float x = -width * .5f + (i + .5f) * width / stripeCount;
+
             if (i % 2 == 0)
             {
                 var stripe = SpriteObj(
@@ -310,17 +345,133 @@ public class GameBootstrap : MonoBehaviour
                     new Vector2(width / stripeCount * .42f, .24f),
                     7
                 );
+
                 stripe.GetComponent<SpriteRenderer>().color = Color.white;
             }
         }
     }
 
-    // A locked entrance that opens after completing the Museo del Oro challenge.
+    // PHYSICAL OBSTACLES: ONE MANDATORY ROUTE TO THE HISTORICAL SITES
+
+    void RouteBlock(string n, Vector2 position, Vector2 size, Color color)
+    {
+        GameObject block = ColoredBlock(
+            n,
+            position,
+            size,
+            color,
+            6
+        );
+
+        BoxCollider2D collider = block.AddComponent<BoxCollider2D>();
+        collider.size = Vector2.one;
+    }
+
+    void CreateSingleRouteObstacles()
+    {
+        Color barrierColor = new Color(.85f, .34f, .10f);
+
+        // Medium-difficulty roadworks barriers.
+        // Their staggered positions preserve space to walk around them.
+        RouteBlock(
+            "Primera barricada del recorrido",
+            new Vector2(-3.4f, 1.15f),
+            new Vector2(.55f, .95f),
+            barrierColor
+        );
+
+        RouteBlock(
+            "Segunda barricada del recorrido",
+            new Vector2(3.0f, 1.65f),
+            new Vector2(.55f, .95f),
+            barrierColor
+        );
+
+        RouteBlock(
+            "Tercera barricada del recorrido",
+            new Vector2(-1.2f, .25f),
+            new Vector2(.48f, .78f),
+            barrierColor
+        );
+
+        RouteBlock(
+            "Cuarta barricada del recorrido",
+            new Vector2(4.8f, .25f),
+            new Vector2(.48f, .78f),
+            barrierColor
+        );
+    }
+
+
+    // ROAD CLOSURE SIGNS AND RAIN PUDDLES
+
+    void RoadClosedSign(string n, Vector2 position, float rotation = 0f)
+    {
+        GameObject sign = ColoredBlock(
+            n,
+            position,
+            new Vector2(1.65f, .62f),
+            new Color(.72f, .08f, .07f),
+            8
+        );
+        sign.transform.rotation = Quaternion.Euler(0, 0, rotation);
+
+        TextMesh label = new GameObject(n + " label").AddComponent<TextMesh>();
+        label.transform.SetParent(sign.transform, false);
+        label.transform.localPosition = new Vector3(0, 0, -0.02f);
+        label.transform.localRotation = Quaternion.identity;
+        label.characterSize = .105f;
+        label.fontSize = 34;
+        label.anchor = TextAnchor.MiddleCenter;
+        label.alignment = TextAlignment.Center;
+        label.color = Color.white;
+        label.text = "VIA CERRADA";
+        label.GetComponent<MeshRenderer>().sortingOrder = 10;
+
+        // Small support legs make the closure sign look like a temporary street barrier.
+        ColoredBlock(n + " soporte izquierdo", position + new Vector2(-.62f, -.43f),
+            new Vector2(.10f, .35f), new Color(.25f, .25f, .25f), 7);
+        ColoredBlock(n + " soporte derecho", position + new Vector2(.62f, -.43f),
+            new Vector2(.10f, .35f), new Color(.25f, .25f, .25f), 7);
+    }
+
+    void Puddle(string n, Vector2 position, Vector2 size, float rotation)
+    {
+        GameObject puddle = SpriteObj(n, puddleSprite, position, size, -11);
+        puddle.transform.rotation = Quaternion.Euler(0, 0, rotation);
+
+        // Solid collision: the player must walk around each puddle.
+        // The collider is slightly smaller than the visual sprite so its edges feel fair.
+        BoxCollider2D puddleCollider = puddle.AddComponent<BoxCollider2D>();
+        puddleCollider.isTrigger = false;
+        puddleCollider.size = new Vector2(.82f, .72f);
+    }
+
+    void CreateRoadWorkDetails()
+    {
+        // Closure signs near the work zones, with space left to walk around them.
+        RoadClosedSign("Aviso via cerrada oeste", new Vector2(-.5f, -0.35f), -3f);
+        RoadClosedSign("Aviso via cerrada este", new Vector2(5.2f, -0.35f), 2f);
+        RoadClosedSign("Aviso obras sector norte", new Vector2(-6.0f, 2.65f), -2f);
+
+        // Puddles scattered around the plaza and side paths.
+        Puddle("Charco grande zona oeste", new Vector2(-8.4f, .0f), new Vector2(1.35f, .72f), -12f);
+        Puddle("Charco camino oeste", new Vector2(-5.1f, -1.0f), new Vector2(1.10f, .58f), 18f);
+        Puddle("Charco centro", new Vector2(1.0f, -3.55f), new Vector2(1.45f, .72f), -8f);
+        Puddle("Charco camino central", new Vector2(2.2f, .55f), new Vector2(1.15f, .58f), 14f);
+        Puddle("Charco sector oriental", new Vector2(7.8f, .0f), new Vector2(1.35f, .68f), -16f);
+        Puddle("Charco jardin norte", new Vector2(-3.8f, 3.0f), new Vector2(1.05f, .55f), 8f);
+        Puddle("Charco jardin sur", new Vector2(6.0f, -4.9f), new Vector2(1.30f, .65f), -5f);
+        Puddle("Charco lateral", new Vector2(-9.2f, -5.2f), new Vector2(.95f, .50f), 20f);
+    }
+
+    // RESTRICTED ACCESS
+
     void CreateAccessGate()
     {
         var gate = ColoredBlock(
             "Acceso restringido - Plaza de Bolivar",
-            new Vector2(7f, -.05f),
+            new Vector2(6f, 1.4f),
             new Vector2(2.4f, .28f),
             new Color(.78f, .12f, .10f),
             7
@@ -334,10 +485,11 @@ public class GameBootstrap : MonoBehaviour
             var stripe = SpriteObj(
                 "Access gate stripe " + i,
                 whiteSprite,
-                new Vector2(7f + i * .65f, -.05f),
+                new Vector2(6f + i * .65f, 1.4f),
                 new Vector2(.16f, .28f),
                 8
             );
+
             stripe.GetComponent<SpriteRenderer>().color = Color.white;
         }
     }
@@ -347,14 +499,110 @@ public class GameBootstrap : MonoBehaviour
         if (accessGateOpen) return;
 
         accessGateOpen = true;
-        if (accessGateCollider) accessGateCollider.enabled = false;
+
+        if (accessGateCollider)
+            accessGateCollider.enabled = false;
+
         if (accessGateRenderer)
             accessGateRenderer.color = new Color(.20f, .65f, .28f);
 
         Message("¡Acceso desbloqueado! Ya puedes llegar a la Plaza de Bolívar.");
     }
 
-    // ESCENARIO PRINCIPAL
+    // HISTORICAL CLUES
+
+    void CreateHistoricalClues()
+    {
+        Vector2[] positions =
+        {
+            new Vector2(-7.5f, -5.2f),
+            new Vector2(1.5f, -5.2f),
+            new Vector2(7.5f, -5.2f)
+        };
+
+        Color[] clueColors =
+        {
+            new Color(.15f, .55f, .90f),
+            new Color(1f, .75f, .12f),
+            new Color(.55f, .32f, .16f)
+        };
+
+        string[] labels = { "M", "Au", "D" };
+
+        for (int i = 0; i < 3; i++)
+        {
+            GameObject clue = SpriteObj(
+                "Pista histórica - " + clueNames[i],
+                whiteSprite,
+                positions[i],
+                new Vector2(.65f, .65f),
+                9
+            );
+
+            clue.GetComponent<SpriteRenderer>().color = clueColors[i];
+
+            CircleCollider2D trigger =
+                clue.AddComponent<CircleCollider2D>();
+
+            trigger.isTrigger = true;
+            trigger.radius = .75f;
+
+            HistoricalClue historicalClue =
+                clue.AddComponent<HistoricalClue>();
+
+            historicalClue.clueIndex = i;
+
+            GameObject labelObject = new GameObject("Clue label");
+            labelObject.transform.SetParent(clue.transform);
+            labelObject.transform.localPosition = new Vector3(0, 0, -.1f);
+
+            TextMesh label = labelObject.AddComponent<TextMesh>();
+            label.text = labels[i];
+            label.fontSize = 48;
+            label.characterSize = .12f;
+            label.anchor = TextAnchor.MiddleCenter;
+            label.alignment = TextAlignment.Center;
+            label.color = Color.white;
+
+            labelObject.GetComponent<MeshRenderer>().sortingOrder = 10;
+        }
+    }
+
+    public void CollectClue(int index)
+    {
+        if (index < 0 || index >= cluesFound.Length)
+            return;
+
+        if (cluesFound[index])
+            return;
+
+        cluesFound[index] = true;
+
+        if (audioOut && sound)
+            audioOut.PlayOneShot(sound);
+
+        Message(
+            "¡Pista encontrada: " + clueNames[index] +
+            "! Ya puedes resolver el reto correspondiente."
+        );
+
+        UpdateHUD();
+    }
+
+    int CountClues()
+    {
+        int total = 0;
+
+        for (int i = 0; i < cluesFound.Length; i++)
+        {
+            if (cluesFound[i])
+                total++;
+        }
+
+        return total;
+    }
+
+    // MAIN WORLD
 
     void BuildWorld()
     {
@@ -377,11 +625,9 @@ public class GameBootstrap : MonoBehaviour
 
         foreach (SpriteRenderer old in oldSprites)
         {
-          if (old.GetComponent<MovingPlatform>() == null)
-          old.sortingOrder = -30;  
-
+            if (old.GetComponent<MovingPlatform>() == null)
+                old.sortingOrder = -30;
         }
-            
 
         TiledObj(
             "Suelo de baldosas",
@@ -443,15 +689,13 @@ public class GameBootstrap : MonoBehaviour
         Wall("East boundary",
             new Vector2(10.8f, 0), new Vector2(.5f, 13));
 
-        // CASAS CONSERVADAS
-
+        // Houses
         House("Casa colonial 1", new Vector2(-7, 4.8f), houseA);
         House("Casa colonial 2", new Vector2(-2.5f, 4.8f), houseB);
         House("Casa colonial 3", new Vector2(2.5f, 4.8f), houseA);
         House("Casa colonial 4", new Vector2(7, 4.8f), houseB);
 
-        // ÁRBOLES CONSERVADOS
-
+        // Trees
         TreeObj("Árbol 1", new Vector2(-9, -4.2f));
         TreeObj("Árbol 2", new Vector2(-5, -4.2f));
         TreeObj("Árbol 3", new Vector2(0, -4.2f));
@@ -462,20 +706,26 @@ public class GameBootstrap : MonoBehaviour
         Bench("Banca derecha", new Vector2(3.5f, -2.5f));
 
         Flag(new Vector2(0, 3.1f));
-
-        // NUEVA DECORACIÓN DE BOGOTÁ
-
         AddBogotaDecor();
 
-        // CALLES BLOQUEADAS: roadworks force the player to take another route.
-        RoadBarrier("Obras viales - tramo central", new Vector2(-.5f, -1.5f), 2.2f);
-        RoadBarrier("Obras viales - tramo oriental", new Vector2(5.2f, -1.5f), 2.2f);
+        // Road closures
+        RoadBarrier(
+            "Obras viales - tramo central",
+            new Vector2(-.5f, -1.5f),
+            2.2f
+        );
 
-        // ACCESO RESTRINGIDO: unlocked after the Museo del Oro challenge.
+        RoadBarrier(
+            "Obras viales - tramo oriental",
+            new Vector2(5.2f, -1.5f),
+            2.2f
+        );
+
+        CreateSingleRouteObstacles();
+        CreateRoadWorkDetails();
         CreateAccessGate();
 
-        // PERSONAJE MÁS GRANDE
-
+        // Player
         var p = SpriteObj(
             "Player",
             player,
@@ -496,8 +746,7 @@ public class GameBootstrap : MonoBehaviour
         playerController = p.GetComponent<PlayerController>();
         playerController.CanMove = false;
 
-        // RECUERDOS
-
+        // Memories
         Vector2[] pos =
         {
             new Vector2(-4, -1.5f),
@@ -519,64 +768,53 @@ public class GameBootstrap : MonoBehaviour
             m.AddComponent<Collectible>();
         }
 
-        // PUNTOS DE INTERACCIÓN
+        // Historical clues
+        CreateHistoricalClues();
 
+        // Interaction points
         LandmarkObj("Casa cultural", new Vector2(-7, 1.4f), 0);
         LandmarkObj("Museo del Oro", new Vector2(0, 1.4f), 1);
         LandmarkObj("Plaza de Bolívar", new Vector2(7, 1.4f), 2);
     }
 
-    // CASAS
+    // HOUSES
 
     void House(string n, Vector2 p, Sprite s)
     {
-        var h = SpriteObj(
-            n, s, p,
-            new Vector2(1.5f, 1.5f),
-            1
-        );
+        var h = SpriteObj(n, s, p, new Vector2(1.5f, 1.5f), 1);
 
         var c = h.AddComponent<BoxCollider2D>();
         c.size = new Vector2(1.1f, .65f);
         c.offset = new Vector2(0, -.25f);
     }
 
-    // ÁRBOLES
+    // TREES
 
     void TreeObj(string n, Vector2 p)
     {
-        var t = SpriteObj(
-            n, tree, p,
-            new Vector2(.9f, .9f),
-            3
-        );
+        var t = SpriteObj(n, tree, p, new Vector2(.9f, .9f), 3);
 
         var c = t.AddComponent<BoxCollider2D>();
         c.size = new Vector2(.7f, .45f);
         c.offset = new Vector2(0, -.3f);
     }
 
-    // BANCAS
+    // BENCHES
 
     void Bench(string n, Vector2 p)
     {
         var seat = SpriteObj(
-            n + " asiento",
-            whiteSprite,
-            p,
-            new Vector2(1.1f, .16f),
-            2
+            n + " asiento", whiteSprite, p,
+            new Vector2(1.1f, .16f), 2
         );
 
         seat.GetComponent<SpriteRenderer>().color =
             new Color(.45f, .23f, .10f);
 
         var back = SpriteObj(
-            n + " respaldo",
-            whiteSprite,
+            n + " respaldo", whiteSprite,
             p + new Vector2(0, .18f),
-            new Vector2(1.1f, .12f),
-            2
+            new Vector2(1.1f, .12f), 2
         );
 
         back.GetComponent<SpriteRenderer>().color =
@@ -585,11 +823,9 @@ public class GameBootstrap : MonoBehaviour
         for (int i = -1; i <= 1; i += 2)
         {
             var leg = SpriteObj(
-                n + " pata",
-                whiteSprite,
+                n + " pata", whiteSprite,
                 p + new Vector2(i * .38f, -.15f),
-                new Vector2(.10f, .30f),
-                2
+                new Vector2(.10f, .30f), 2
             );
 
             leg.GetComponent<SpriteRenderer>().color =
@@ -597,16 +833,13 @@ public class GameBootstrap : MonoBehaviour
         }
     }
 
-    // BANDERA DE COLOMBIA
+    // COLOMBIAN FLAG
 
     void Flag(Vector2 p)
     {
         var pole = SpriteObj(
-            "Asta de la bandera",
-            whiteSprite,
-            p,
-            new Vector2(.09f, 2.3f),
-            3
+            "Asta de la bandera", whiteSprite,
+            p, new Vector2(.09f, 2.3f), 3
         );
 
         pole.GetComponent<SpriteRenderer>().color =
@@ -633,7 +866,7 @@ public class GameBootstrap : MonoBehaviour
         }
     }
 
-    // ELEMENTOS DECORATIVOS
+    // DECORATION
 
     GameObject ColoredBlock(
         string n, Vector2 p, Vector2 scale,
@@ -647,70 +880,56 @@ public class GameBootstrap : MonoBehaviour
     void Lamp(string n, Vector2 p)
     {
         ColoredBlock(
-            n + " poste",
-            p,
+            n + " poste", p,
             new Vector2(.10f, 1.35f),
-            new Color(.22f, .24f, .25f),
-            2
+            new Color(.22f, .24f, .25f), 2
         );
 
         ColoredBlock(
-            n + " base",
-            p + new Vector2(0, -.62f),
+            n + " base", p + new Vector2(0, -.62f),
             new Vector2(.38f, .14f),
-            new Color(.25f, .26f, .27f),
-            2
+            new Color(.25f, .26f, .27f), 2
         );
 
         ColoredBlock(
-            n + " lámpara",
-            p + new Vector2(0, .70f),
+            n + " lámpara", p + new Vector2(0, .70f),
             new Vector2(.48f, .20f),
-            new Color(1f, .85f, .35f),
-            4
+            new Color(1f, .85f, .35f), 4
         );
     }
 
     void Bin(string n, Vector2 p)
     {
         ColoredBlock(
-            n + " cuerpo",
-            p,
+            n + " cuerpo", p,
             new Vector2(.48f, .58f),
-            new Color(.08f, .40f, .48f),
-            3
+            new Color(.08f, .40f, .48f), 3
         );
 
         ColoredBlock(
-            n + " tapa",
-            p + new Vector2(0, .31f),
+            n + " tapa", p + new Vector2(0, .31f),
             new Vector2(.55f, .12f),
-            new Color(.10f, .25f, .30f),
-            4
+            new Color(.10f, .25f, .30f), 4
         );
     }
 
     void Sign(Vector2 p)
     {
         ColoredBlock(
-            "Señal poste",
-            p,
+            "Señal poste", p,
             new Vector2(.10f, 1.1f),
-            new Color(.28f, .25f, .20f),
-            2
+            new Color(.28f, .25f, .20f), 2
         );
 
-        var board = ColoredBlock(
+        ColoredBlock(
             "Señal Bogotá",
             p + new Vector2(.35f, .38f),
             new Vector2(1.25f, .48f),
-            new Color(.10f, .32f, .42f),
-            4
+            new Color(.10f, .32f, .42f), 4
         );
 
         var labelObject = new GameObject("Texto señal Bogotá");
-        labelObject.transform.position =
-            p + new Vector2(.35f, .38f);
+        labelObject.transform.position = p + new Vector2(.35f, .38f);
 
         var label = labelObject.AddComponent<TextMesh>();
         label.text = "BOGOTÁ";
@@ -726,11 +945,9 @@ public class GameBootstrap : MonoBehaviour
     void FlowerPlanter(string n, Vector2 p)
     {
         ColoredBlock(
-            n + " matera",
-            p,
+            n + " matera", p,
             new Vector2(.85f, .28f),
-            new Color(.55f, .27f, .13f),
-            3
+            new Color(.55f, .27f, .13f), 3
         );
 
         Color[] flowers =
@@ -746,31 +963,26 @@ public class GameBootstrap : MonoBehaviour
                 n + " flor " + i,
                 p + new Vector2((i - 1) * .25f, .25f),
                 new Vector2(.16f, .20f),
-                flowers[i],
-                4
+                flowers[i], 4
             );
         }
     }
 
     void AddBogotaDecor()
     {
-        // Faroles de una plaza urbana
         Lamp("Farol izquierdo", new Vector2(-5.5f, .1f));
         Lamp("Farol derecho", new Vector2(5.5f, .1f));
 
-        // Canecas públicas
         Bin("Caneca izquierda", new Vector2(-2.3f, -3.7f));
         Bin("Caneca derecha", new Vector2(2.3f, -3.7f));
 
-        // Señal urbana
         Sign(new Vector2(-9.2f, 1.3f));
 
-        // Materas con flores
         FlowerPlanter("Matera izquierda", new Vector2(-7.8f, -2.5f));
         FlowerPlanter("Matera derecha", new Vector2(7.8f, -2.5f));
     }
 
-    // PUNTOS DE INTERACCIÓN
+    // LANDMARKS
 
     void LandmarkObj(string n, Vector2 p, int i)
     {
@@ -797,7 +1009,7 @@ public class GameBootstrap : MonoBehaviour
 
         var labelObject = new GameObject("Signo de pregunta");
         labelObject.transform.SetParent(marker.transform);
-        labelObject.transform.localPosition = new Vector3(0, 0, -0.1f);
+        labelObject.transform.localPosition = new Vector3(0, 0, -.1f);
 
         var label = labelObject.AddComponent<TextMesh>();
         label.text = "?";
@@ -808,25 +1020,28 @@ public class GameBootstrap : MonoBehaviour
         label.color = new Color(.12f, .15f, .18f);
 
         labelObject.GetComponent<MeshRenderer>().sortingOrder = 9;
-
         markerLabels[i] = label;
     }
 
-    // AVISO DE PROXIMIDAD
+    // INTERACTION PROMPT
 
     public void SetInteractionPrompt(string place, bool visible)
     {
         if (!prompt) return;
 
         prompt.gameObject.SetActive(visible);
-        if (promptBackground) promptBackground.SetActive(visible);
+
+        if (promptBackground)
+            promptBackground.SetActive(visible);
 
         if (visible)
+        {
             prompt.text = place.ToUpper() +
                 "\nPulsa E / ESPACIO para interactuar";
+        }
     }
 
-    // INTERFAZ
+    // USER INTERFACE
 
     void BuildUI()
     {
@@ -849,95 +1064,70 @@ public class GameBootstrap : MonoBehaviour
         go.AddComponent<GraphicRaycaster>();
 
         PanelUI(
-            go.transform,
-            "Fondo del título",
-            new Vector2(0, 1),
-            new Vector2(1, 1),
-            new Vector2(0, -78),
-            new Vector2(0, 0),
+            go.transform, "Fondo del título",
+            new Vector2(0, 1), new Vector2(1, 1),
+            new Vector2(0, -78), Vector2.zero,
             new Color(.035f, .09f, .14f, .92f)
         );
 
         hud = TextUI(
-            go.transform,
-            "BOGOTÁ EXPLORA CONMIGO",
+            go.transform, "BOGOTÁ EXPLORA CONMIGO",
             36,
-            new Vector2(0, 1),
-            new Vector2(.82f, 1),
-            new Vector2(0, -58),
-            new Vector2(0, -5),
+            new Vector2(0, 1), new Vector2(.82f, 1),
+            new Vector2(0, -58), new Vector2(0, -5),
             TextAnchor.MiddleCenter
         );
 
         PanelUI(
-            go.transform,
-            "Fondo del objetivo",
-            new Vector2(.02f, 1),
-            new Vector2(.98f, 1),
-            new Vector2(0, -111),
-            new Vector2(0, -55),
+            go.transform, "Fondo del objetivo",
+            new Vector2(.02f, 1), new Vector2(.98f, 1),
+            new Vector2(0, -111), new Vector2(0, -55),
             new Color(.035f, .09f, .14f, .88f)
         );
 
         objective = TextUI(
-            go.transform,
-            "Objetivo",
+            go.transform, "Objetivo",
             30,
-            new Vector2(.02f, 1),
-            new Vector2(.98f, 1),
-            new Vector2(0, -105),
-            new Vector2(0, -58),
+            new Vector2(.02f, 1), new Vector2(.98f, 1),
+            new Vector2(0, -105), new Vector2(0, -58),
             TextAnchor.MiddleCenter
         );
 
         PanelUI(
-            go.transform,
-            "Fondo de mensajes",
-            new Vector2(.05f, 0),
-            new Vector2(.95f, 0),
-            new Vector2(0, 7),
-            new Vector2(0, 75),
+            go.transform, "Fondo de mensajes",
+            new Vector2(.05f, 0), new Vector2(.95f, 0),
+            new Vector2(0, 7), new Vector2(0, 75),
             new Color(.035f, .09f, .14f, .90f)
         );
 
         msg = TextUI(
-            go.transform,
-            "",
+            go.transform, "",
             30,
-            new Vector2(.05f, 0),
-            new Vector2(.95f, 0),
-            new Vector2(0, 12),
-            new Vector2(0, 70),
+            new Vector2(.05f, 0), new Vector2(.95f, 0),
+            new Vector2(0, 12), new Vector2(0, 70),
             TextAnchor.MiddleCenter
         );
 
         promptBackground = PanelUI(
-            go.transform,
-            "Fondo de indicaciones",
-            new Vector2(.15f, .08f),
-            new Vector2(.85f, .20f),
-            new Vector2(-10, -8),
-            new Vector2(10, 8),
+            go.transform, "Fondo de indicaciones",
+            new Vector2(.15f, .08f), new Vector2(.85f, .20f),
+            new Vector2(-10, -8), new Vector2(10, 8),
             new Color(.035f, .09f, .14f, .94f)
         );
 
         prompt = TextUI(
-            go.transform,
-            "",
+            go.transform, "",
             32,
-            new Vector2(.15f, .08f),
-            new Vector2(.85f, .20f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.15f, .08f), new Vector2(.85f, .20f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
         prompt.color = new Color(1f, .91f, .45f);
         prompt.gameObject.SetActive(false);
-        if (promptBackground) promptBackground.SetActive(false);
+        promptBackground.SetActive(false);
 
-        // PANEL DE PREGUNTAS
-
+        // Question panel
         panel = new GameObject("Question panel");
         panel.transform.SetParent(go.transform, false);
 
@@ -951,13 +1141,10 @@ public class GameBootstrap : MonoBehaviour
         pr.offsetMax = Vector2.zero;
 
         question = TextUI(
-            panel.transform,
-            "Pregunta",
+            panel.transform, "Pregunta",
             36,
-            new Vector2(.06f, .85f),
-            new Vector2(.94f, .98f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.06f, .85f), new Vector2(.94f, .98f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
@@ -979,13 +1166,10 @@ public class GameBootstrap : MonoBehaviour
             br.offsetMax = Vector2.zero;
 
             choices[i] = TextUI(
-                b.transform,
-                "Opción",
+                b.transform, "Opción",
                 32,
-                Vector2.zero,
-                Vector2.one,
-                Vector2.zero,
-                Vector2.zero,
+                Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero,
                 TextAnchor.MiddleCenter
             );
 
@@ -995,18 +1179,14 @@ public class GameBootstrap : MonoBehaviour
         }
 
         feedback = TextUI(
-            panel.transform,
-            "",
+            panel.transform, "",
             30,
-            new Vector2(.07f, .19f),
-            new Vector2(.93f, .38f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.07f, .19f), new Vector2(.93f, .38f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
-        // BOTÓN CONTINUAR / INTENTAR DE NUEVO
-
+        // Continue / retry button
         actionObject = new GameObject("Action button");
         actionObject.transform.SetParent(panel.transform, false);
 
@@ -1020,13 +1200,10 @@ public class GameBootstrap : MonoBehaviour
         actionRect.offsetMax = Vector2.zero;
 
         actionText = TextUI(
-            actionObject.transform,
-            "Continuar",
+            actionObject.transform, "Continuar",
             30,
-            Vector2.zero,
-            Vector2.one,
-            Vector2.zero,
-            Vector2.zero,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
@@ -1063,13 +1240,10 @@ public class GameBootstrap : MonoBehaviour
         backgroundRect.offsetMax = Vector2.zero;
 
         TextUI(
-            mainMenuPanel.transform,
-            "BOGOTÁ EXPLORA CONMIGO",
+            mainMenuPanel.transform, "BOGOTÁ EXPLORA CONMIGO",
             54,
-            new Vector2(.08f, .72f),
-            new Vector2(.92f, .91f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.08f, .72f), new Vector2(.92f, .91f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
@@ -1077,34 +1251,28 @@ public class GameBootstrap : MonoBehaviour
             mainMenuPanel.transform,
             "Descubre la historia y los tesoros culturales de nuestra ciudad.",
             29,
-            new Vector2(.12f, .59f),
-            new Vector2(.88f, .72f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.12f, .59f), new Vector2(.88f, .72f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
         TextUI(
             mainMenuPanel.transform,
-            "TU MISIÓN\nRecoge los 3 recuerdos culturales y completa los 3 retos.\n\n"
+            "TU MISIÓN\nEncuentra las 3 pistas históricas, recoge los 3 recuerdos "
+            + "y completa los 3 retos.\n\n"
             + "CONTROLES\nWASD o flechas: moverte\n"
             + "E o ESPACIO: interactuar y usar la plataforma\n"
             + "J: abrir el álbum de recuerdos",
             25,
-            new Vector2(.20f, .27f),
-            new Vector2(.80f, .57f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.20f, .27f), new Vector2(.80f, .57f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
         GameObject startButtonObject =
             new GameObject("Start Game Button");
 
-        startButtonObject.transform.SetParent(
-            mainMenuPanel.transform,
-            false
-        );
+        startButtonObject.transform.SetParent(mainMenuPanel.transform, false);
 
         Image buttonImage = startButtonObject.AddComponent<Image>();
         buttonImage.color = new Color(.12f, .55f, .35f, 1f);
@@ -1119,13 +1287,10 @@ public class GameBootstrap : MonoBehaviour
         buttonRect.offsetMax = Vector2.zero;
 
         TextUI(
-            startButtonObject.transform,
-            "INICIAR JUEGO",
+            startButtonObject.transform, "INICIAR JUEGO",
             32,
-            Vector2.zero,
-            Vector2.one,
-            Vector2.zero,
-            Vector2.zero,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
@@ -1147,15 +1312,16 @@ public class GameBootstrap : MonoBehaviour
         if (mainMenuPanel != null)
             mainMenuPanel.SetActive(false);
 
-        Message("¡Bienvenido! Explora la plaza y descubre sus tesoros culturales.");
+        Message("¡Bienvenido! Busca las pistas históricas y explora la plaza.");
 
         if (musicOut != null && plazaMusic != null && !musicOut.isPlaying)
             musicOut.Play();
     }
 
+    // AUDIO CONTROLS
+
     void BuildAudioControls(Transform parent)
     {
-        // Botón visible para abrir y cerrar los ajustes de sonido.
         var buttonObject = new GameObject("Audio settings button");
         buttonObject.transform.SetParent(parent, false);
 
@@ -1168,14 +1334,11 @@ public class GameBootstrap : MonoBehaviour
         buttonRect.offsetMin = Vector2.zero;
         buttonRect.offsetMax = Vector2.zero;
 
-        var buttonText = TextUI(
-            buttonObject.transform,
-            "SONIDO",
+        TextUI(
+            buttonObject.transform, "SONIDO",
             22,
-            Vector2.zero,
-            Vector2.one,
-            Vector2.zero,
-            Vector2.zero,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
@@ -1183,36 +1346,26 @@ public class GameBootstrap : MonoBehaviour
         toggleButton.targetGraphic = buttonImage;
         toggleButton.onClick.AddListener(ToggleAudioPanel);
 
-        // Panel de ajustes, oculto hasta que el jugador pulse SONIDO.
         audioPanel = PanelUI(
-            parent,
-            "Audio settings panel",
-            new Vector2(.69f, .57f),
-            new Vector2(.98f, .89f),
-            Vector2.zero,
-            Vector2.zero,
+            parent, "Audio settings panel",
+            new Vector2(.69f, .57f), new Vector2(.98f, .89f),
+            Vector2.zero, Vector2.zero,
             new Color(.035f, .09f, .14f, .97f)
         );
 
         TextUI(
-            audioPanel.transform,
-            "AJUSTES DE SONIDO",
+            audioPanel.transform, "AJUSTES DE SONIDO",
             25,
-            new Vector2(.04f, .76f),
-            new Vector2(.96f, .98f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.04f, .76f), new Vector2(.96f, .98f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
         TextUI(
-            audioPanel.transform,
-            "Música",
+            audioPanel.transform, "Música",
             21,
-            new Vector2(.06f, .52f),
-            new Vector2(.42f, .72f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.06f, .52f), new Vector2(.42f, .72f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleLeft
         );
 
@@ -1222,16 +1375,14 @@ public class GameBootstrap : MonoBehaviour
             new Vector2(.94f, .68f),
             musicOut ? musicOut.volume : .12f
         );
+
         musicSlider.onValueChanged.AddListener(SetMusicVolume);
 
         TextUI(
-            audioPanel.transform,
-            "Efectos",
+            audioPanel.transform, "Efectos",
             21,
-            new Vector2(.06f, .22f),
-            new Vector2(.42f, .43f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.06f, .22f), new Vector2(.42f, .43f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleLeft
         );
 
@@ -1241,103 +1392,23 @@ public class GameBootstrap : MonoBehaviour
             new Vector2(.94f, .38f),
             audioOut ? audioOut.volume : 1f
         );
+
         effectsSlider.onValueChanged.AddListener(SetEffectsVolume);
 
         TextUI(
-            audioPanel.transform,
-            "Ajusta el volumen a tu gusto",
+            audioPanel.transform, "Ajusta el volumen a tu gusto",
             16,
-            new Vector2(.04f, .02f),
-            new Vector2(.96f, .19f),
-            Vector2.zero,
-            Vector2.zero,
+            new Vector2(.04f, .02f), new Vector2(.96f, .19f),
+            Vector2.zero, Vector2.zero,
             TextAnchor.MiddleCenter
         );
 
         audioPanel.SetActive(false);
     }
 
-    void BuildControlsGuide(Transform parent)
-    {
-        // Botón de ayuda, ubicado al lado del botón SONIDO.
-        var buttonObject = new GameObject("Controls guide button");
-        buttonObject.transform.SetParent(parent, false);
-
-        var buttonImage = buttonObject.AddComponent<Image>();
-        buttonImage.color = new Color(.10f, .30f, .40f, .98f);
-
-        var buttonRect = buttonObject.GetComponent<RectTransform>();
-        buttonRect.anchorMin = new Vector2(.70f, .91f);
-        buttonRect.anchorMax = new Vector2(.82f, .99f);
-        buttonRect.offsetMin = Vector2.zero;
-        buttonRect.offsetMax = Vector2.zero;
-
-        TextUI(
-            buttonObject.transform,
-            "AYUDA",
-            22,
-            Vector2.zero,
-            Vector2.one,
-            Vector2.zero,
-            Vector2.zero,
-            TextAnchor.MiddleCenter
-        );
-
-        var toggleButton = buttonObject.AddComponent<Button>();
-        toggleButton.targetGraphic = buttonImage;
-        toggleButton.onClick.AddListener(ToggleControlsPanel);
-
-        // Panel de ayuda inicialmente oculto.
-        controlsPanel = PanelUI(
-            parent,
-            "Controls guide panel",
-            new Vector2(.62f, .25f),
-            new Vector2(.98f, .89f),
-            Vector2.zero,
-            Vector2.zero,
-            new Color(.035f, .09f, .14f, .98f)
-        );
-
-        TextUI(
-            controlsPanel.transform,
-            "GUÍA DE CONTROLES",
-            29,
-            new Vector2(.05f, .82f),
-            new Vector2(.95f, .98f),
-            Vector2.zero,
-            Vector2.zero,
-            TextAnchor.MiddleCenter
-        );
-
-        TextUI(
-            controlsPanel.transform,
-            "MOVERSE\nWASD o flechas del teclado\n\nINTERACTUAR\nE o ESPACIO\n\nRESPONDER\nHaz clic en una de las opciones\n\nÁLBUM DE RECUERDOS\nJ para abrirlo y ESC para cerrarlo\n\nSONIDO\nPulsa SONIDO para ajustar música y efectos",
-            23,
-            new Vector2(.08f, .08f),
-            new Vector2(.92f, .82f),
-            new Vector2(4f, 0f),
-            new Vector2(-4f, 0f),
-            TextAnchor.MiddleLeft
-        );
-
-        controlsPanel.SetActive(false);
-    }
-
-    void ToggleControlsPanel()
-    {
-        if (!controlsPanel)
-            return;
-
-        bool show = !controlsPanel.activeSelf;
-        controlsPanel.SetActive(show);
-
-        // Evita que los paneles de ayuda y sonido se superpongan.
-        if (show && audioPanel)
-            audioPanel.SetActive(false);
-    }
-
     Slider CreateVolumeSlider(
-        Transform parent, Vector2 anchorMin, Vector2 anchorMax, float initialValue)
+        Transform parent, Vector2 anchorMin,
+        Vector2 anchorMax, float initialValue)
     {
         var sliderObject = new GameObject("Volume slider");
         sliderObject.transform.SetParent(parent, false);
@@ -1348,7 +1419,6 @@ public class GameBootstrap : MonoBehaviour
         sliderRect.offsetMin = Vector2.zero;
         sliderRect.offsetMax = Vector2.zero;
 
-        // Pista de fondo visible.
         var background = sliderObject.AddComponent<Image>();
         background.color = new Color(.32f, .39f, .45f, 1f);
         background.raycastTarget = true;
@@ -1361,7 +1431,6 @@ public class GameBootstrap : MonoBehaviour
         slider.value = Mathf.Clamp01(initialValue);
         slider.targetGraphic = background;
 
-        // Área del relleno.
         var fillArea = new GameObject("Fill Area");
         fillArea.transform.SetParent(sliderObject.transform, false);
 
@@ -1386,7 +1455,6 @@ public class GameBootstrap : MonoBehaviour
 
         slider.fillRect = fillRect;
 
-        // Área y círculo deslizante visibles.
         var handleArea = new GameObject("Handle Slide Area");
         handleArea.transform.SetParent(sliderObject.transform, false);
 
@@ -1423,7 +1491,6 @@ public class GameBootstrap : MonoBehaviour
         bool show = !audioPanel.activeSelf;
         audioPanel.SetActive(show);
 
-        // Evita que los paneles de ayuda y sonido se superpongan.
         if (show && controlsPanel)
             controlsPanel.SetActive(false);
     }
@@ -1439,6 +1506,79 @@ public class GameBootstrap : MonoBehaviour
         if (audioOut)
             audioOut.volume = value;
     }
+
+    // CONTROLS GUIDE
+
+    void BuildControlsGuide(Transform parent)
+    {
+        var buttonObject = new GameObject("Controls guide button");
+        buttonObject.transform.SetParent(parent, false);
+
+        var buttonImage = buttonObject.AddComponent<Image>();
+        buttonImage.color = new Color(.10f, .30f, .40f, .98f);
+
+        var buttonRect = buttonObject.GetComponent<RectTransform>();
+        buttonRect.anchorMin = new Vector2(.70f, .91f);
+        buttonRect.anchorMax = new Vector2(.82f, .99f);
+        buttonRect.offsetMin = Vector2.zero;
+        buttonRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            buttonObject.transform, "AYUDA",
+            22,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        var toggleButton = buttonObject.AddComponent<Button>();
+        toggleButton.targetGraphic = buttonImage;
+        toggleButton.onClick.AddListener(ToggleControlsPanel);
+
+        controlsPanel = PanelUI(
+            parent, "Controls guide panel",
+            new Vector2(.62f, .25f), new Vector2(.98f, .89f),
+            Vector2.zero, Vector2.zero,
+            new Color(.035f, .09f, .14f, .98f)
+        );
+
+        TextUI(
+            controlsPanel.transform, "GUÍA DE CONTROLES",
+            29,
+            new Vector2(.05f, .82f), new Vector2(.95f, .98f),
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        TextUI(
+            controlsPanel.transform,
+            "MOVERSE\nWASD o flechas del teclado\n\n"
+            + "INTERACTUAR\nE o ESPACIO\n\n"
+            + "RESPONDER\nHaz clic en una de las opciones\n\n"
+            + "ÁLBUM DE RECUERDOS\nJ para abrirlo y ESC para cerrarlo\n\n"
+            + "SONIDO\nPulsa SONIDO para ajustar música y efectos",
+            23,
+            new Vector2(.08f, .08f), new Vector2(.92f, .82f),
+            new Vector2(4f, 0f), new Vector2(-4f, 0f),
+            TextAnchor.MiddleLeft
+        );
+
+        controlsPanel.SetActive(false);
+    }
+
+    void ToggleControlsPanel()
+    {
+        if (!controlsPanel)
+            return;
+
+        bool show = !controlsPanel.activeSelf;
+        controlsPanel.SetActive(show);
+
+        if (show && audioPanel)
+            audioPanel.SetActive(false);
+    }
+
+    // UI HELPERS
 
     GameObject PanelUI(
         Transform parent, string panelName,
@@ -1479,10 +1619,10 @@ public class GameBootstrap : MonoBehaviour
         t.color = Color.white;
         t.alignment = align;
 
-        // Sombra oscura para mejorar el contraste del texto.
         var shadow = g.AddComponent<Shadow>();
         shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
         shadow.effectDistance = new Vector2(2f, -2f);
+
         t.horizontalOverflow = HorizontalWrapMode.Wrap;
         t.verticalOverflow = VerticalWrapMode.Overflow;
         t.raycastTarget = false;
@@ -1496,11 +1636,12 @@ public class GameBootstrap : MonoBehaviour
         return t;
     }
 
-    // PREGUNTAS Y RESPUESTAS
+    // QUESTIONS AND ANSWERS
 
     public void Message(string s)
     {
-        if (msg) msg.text = s;
+        if (msg)
+            msg.text = s;
     }
 
     public void Collect()
@@ -1516,7 +1657,17 @@ public class GameBootstrap : MonoBehaviour
 
     public void Question(int i, string place)
     {
-        // The Plaza de Bolivar entrance stays locked until the Museo del Oro challenge is done.
+        if (i < 0 || i >= cluesFound.Length || i >= done.Length)
+            return;
+
+        // The player must find the clue before answering.
+        if (!cluesFound[i])
+        {
+            Message("Todavía necesitas encontrar esta pista: " + clueNames[i] + ".");
+            return;
+        }
+
+        // Plaza access requires completing the museum challenge first.
         if (i == 2 && !done[1])
         {
             Message("Acceso restringido. Primero completa el reto del Museo del Oro.");
@@ -1545,7 +1696,8 @@ public class GameBootstrap : MonoBehaviour
 
     void Answer(int a)
     {
-        if (active < 0) return;
+        if (active < 0)
+            return;
 
         int i = active;
 
@@ -1565,7 +1717,6 @@ public class GameBootstrap : MonoBehaviour
             if (i == 1)
                 OpenAccessGate();
 
-            // DESBLOQUEAR LUGAR EN EL ÁLBUM
             if (DiscoveryAlbum.Instance != null)
             {
                 DiscoveryAlbum.Instance.Unlock(i);
@@ -1628,14 +1779,22 @@ public class GameBootstrap : MonoBehaviour
         }
     }
 
+    // HUD
+
     void UpdateHUD()
     {
         if (hud)
+        {
             hud.text =
                 "BOGOTÁ EXPLORA CONMIGO   |   Recuerdos: " + found + "/3";
+        }
 
         if (objective)
+        {
             objective.text =
-                "Objetivo: recoge 3 recuerdos y completa 3 retos culturales. Controles: WASD/Flechas · E/Espacio";
+                "Pistas: " + CountClues() + "/3"
+                + "   |   Recuerdos: " + found + "/3"
+                + "   |   Completa los 3 retos culturales.";
+        }
     }
 }
