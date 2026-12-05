@@ -58,6 +58,7 @@ public class GameBootstrap : MonoBehaviour
     // Pause menu
     GameObject pausePanel;
     GameObject pauseButtonObject;
+    GameObject endGamePanel;
     bool isPaused = false;
 
     string[] qs =
@@ -1252,6 +1253,7 @@ public class GameBootstrap : MonoBehaviour
         BuildControlsGuide(go.transform);
         BuildMainMenu(go.transform);
         BuildPauseMenu(go.transform);
+        BuildEndGamePanel(go.transform);
     }
 
     // PAUSE MENU
@@ -1407,6 +1409,128 @@ public class GameBootstrap : MonoBehaviour
 
         Scene currentScene = SceneManager.GetActiveScene();
         SceneManager.LoadScene(currentScene.name);
+    }
+
+    // VICTORY AND DEFEAT SCREENS
+
+    void BuildEndGamePanel(Transform parent)
+    {
+        endGamePanel = new GameObject("Victory and defeat screen");
+        endGamePanel.transform.SetParent(parent, false);
+
+        Image background = endGamePanel.AddComponent<Image>();
+        background.color = new Color(.015f, .045f, .07f, .97f);
+        background.raycastTarget = true;
+
+        RectTransform rect = endGamePanel.GetComponent<RectTransform>();
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        TextUI(
+            endGamePanel.transform,
+            "RESULTADO DE LA PARTIDA",
+            48,
+            new Vector2(.10f, .72f), new Vector2(.90f, .88f),
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        TextUI(
+            endGamePanel.transform,
+            "Aquí aparecerá el resultado de tu aventura.",
+            28,
+            new Vector2(.15f, .48f), new Vector2(.85f, .70f),
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        GameObject menuButtonObject = new GameObject("Return to main menu button");
+        menuButtonObject.transform.SetParent(endGamePanel.transform, false);
+
+        Image buttonImage = menuButtonObject.AddComponent<Image>();
+        buttonImage.color = new Color(.12f, .55f, .35f, 1f);
+        buttonImage.raycastTarget = true;
+
+        RectTransform buttonRect = menuButtonObject.GetComponent<RectTransform>();
+        buttonRect.anchorMin = new Vector2(.34f, .22f);
+        buttonRect.anchorMax = new Vector2(.66f, .34f);
+        buttonRect.offsetMin = Vector2.zero;
+        buttonRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            menuButtonObject.transform,
+            "VOLVER AL MENÚ",
+            28,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        Button menuButton = menuButtonObject.AddComponent<Button>();
+        menuButton.targetGraphic = buttonImage;
+        menuButton.onClick.AddListener(RestartGame);
+
+        endGamePanel.SetActive(false);
+    }
+
+    void ShowEndGameScreen(bool victory)
+    {
+        if (gameOver && endGamePanel != null && endGamePanel.activeSelf)
+            return;
+
+        gameOver = true;
+        isPaused = false;
+
+        if (playerController != null)
+            playerController.CanMove = false;
+
+        if (pauseButtonObject)
+            pauseButtonObject.SetActive(false);
+
+        if (pausePanel)
+            pausePanel.SetActive(false);
+
+        if (panel)
+            panel.SetActive(false);
+
+        if (audioPanel)
+            audioPanel.SetActive(false);
+
+        if (controlsPanel)
+            controlsPanel.SetActive(false);
+
+        if (prompt)
+            prompt.gameObject.SetActive(false);
+
+        if (promptBackground)
+            promptBackground.SetActive(false);
+
+        if (endGamePanel)
+        {
+            Text[] texts = endGamePanel.GetComponentsInChildren<Text>(true);
+
+            if (texts.Length >= 2)
+            {
+                texts[0].text = victory
+                    ? "¡FELICITACIONES!"
+                    : "¡FIN DE LA PARTIDA!";
+
+                texts[1].text = victory
+                    ? "Completaste los tres retos culturales y encontraste los tres recuerdos.\\n\\n¡Has descubierto parte de la historia de Bogotá!"
+                    : "Te quedaste sin oportunidades.\\n\\nPuedes volver al menú e intentar nuevamente los retos culturales.";
+
+                texts[1].color = victory
+                    ? new Color(.55f, 1f, .65f)
+                    : new Color(1f, .68f, .55f);
+            }
+
+            endGamePanel.SetActive(true);
+        }
+
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
     }
 
     // MAIN MENU
@@ -1945,14 +2069,8 @@ public class GameBootstrap : MonoBehaviour
 
             if (opportunities <= 0)
             {
-                gameOver = true;
-                if (pauseButtonObject)
-                    pauseButtonObject.SetActive(false);
-                feedback.text =
-                    "✕ TE QUEDASTE SIN OPORTUNIDADES\n" +
-                    "Puedes reiniciar la partida e intentarlo de nuevo.";
-                actionText.text = "Reiniciar partida";
-                feedbackMode = 3;
+                ShowEndGameScreen(false);
+                return;
             }
             else
             {
@@ -1990,9 +2108,7 @@ public class GameBootstrap : MonoBehaviour
 
             if (found >= 3 && done[0] && done[1] && done[2])
             {
-                Message(
-                    "¡Misión cumplida! Descubriste los tesoros culturales de la plaza."
-                );
+                ShowEndGameScreen(true);
             }
         }
     }
