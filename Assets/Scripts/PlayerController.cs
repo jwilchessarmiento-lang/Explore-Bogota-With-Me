@@ -35,6 +35,9 @@ public class PlayerController : MonoBehaviour
     float frameTimer = 0f;
     bool wasMoving = false;
 
+    // Allows GameBootstrap to control player movement.
+    public bool CanMove { get; set; } = true;
+
     void Awake()
     {
         body = GetComponent<Rigidbody2D>();
@@ -95,6 +98,15 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        // Keep the player still while movement is disabled.
+        if (!CanMove)
+        {
+            input = Vector2.zero;
+            UpdateSpriteAnimation();
+            AnimatePlayer();
+            return;
+        }
+
         input = new Vector2(
             Input.GetAxisRaw("Horizontal"),
             Input.GetAxisRaw("Vertical")
@@ -231,6 +243,12 @@ public class PlayerController : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (!CanMove)
+        {
+            platformMovement = Vector2.zero;
+            return;
+        }
+
         Vector2 movement =
             input * moveSpeed * Time.fixedDeltaTime;
 
@@ -243,7 +261,8 @@ public class PlayerController : MonoBehaviour
 
     public void CarryBy(Vector2 movement)
     {
-        platformMovement += movement;
+        if (CanMove)
+            platformMovement += movement;
     }
 
     void AnimatePlayer()
