@@ -55,6 +55,11 @@ public class GameBootstrap : MonoBehaviour
     GameObject mainMenuPanel;
     bool gameStarted = false;
 
+    // Pause menu
+    GameObject pausePanel;
+    GameObject pauseButtonObject;
+    bool isPaused = false;
+
     string[] qs =
     {
         "¿Qué sector de Bogotá conserva calles y arquitectura colonial?",
@@ -81,8 +86,30 @@ public class GameBootstrap : MonoBehaviour
         Instance = this;
     }
 
+    void Update()
+    {
+        // P toggles pause. ESC remains available for closing the discovery album.
+        if (gameStarted && !gameOver && Input.GetKeyDown(KeyCode.P))
+        {
+            if (isPaused)
+                ResumeGame();
+            else
+                PauseGame();
+        }
+    }
+
+    void OnDisable()
+    {
+        // Prevent the game from staying paused when this object is disabled/reloaded.
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+    }
+
     void Start()
     {
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
+
         if (DiscoveryAlbum.Instance == null)
         {
             GameObject albumObject = new GameObject("DiscoveryAlbum");
@@ -1224,6 +1251,162 @@ public class GameBootstrap : MonoBehaviour
         BuildAudioControls(go.transform);
         BuildControlsGuide(go.transform);
         BuildMainMenu(go.transform);
+        BuildPauseMenu(go.transform);
+    }
+
+    // PAUSE MENU
+
+    void BuildPauseMenu(Transform parent)
+    {
+        // Small pause button in the top bar.
+        pauseButtonObject = new GameObject("Pause button");
+        pauseButtonObject.transform.SetParent(parent, false);
+
+        Image pauseButtonImage = pauseButtonObject.AddComponent<Image>();
+        pauseButtonImage.color = new Color(.10f, .30f, .40f, .98f);
+
+        RectTransform pauseButtonRect =
+            pauseButtonObject.GetComponent<RectTransform>();
+
+        pauseButtonRect.anchorMin = new Vector2(.55f, .80f);
+        pauseButtonRect.anchorMax = new Vector2(.68f, .88f);
+        pauseButtonRect.offsetMin = Vector2.zero;
+        pauseButtonRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            pauseButtonObject.transform, "PAUSAR",
+            22,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        Button pauseButton = pauseButtonObject.AddComponent<Button>();
+        pauseButton.targetGraphic = pauseButtonImage;
+        pauseButton.onClick.AddListener(PauseGame);
+        pauseButtonObject.SetActive(false);
+
+        // Full-screen overlay shown while the game is paused.
+        pausePanel = new GameObject("Pause menu");
+        pausePanel.transform.SetParent(parent, false);
+
+        Image pauseBackground = pausePanel.AddComponent<Image>();
+        pauseBackground.color = new Color(.015f, .045f, .07f, .94f);
+        pauseBackground.raycastTarget = true;
+
+        RectTransform pauseRect = pausePanel.GetComponent<RectTransform>();
+        pauseRect.anchorMin = Vector2.zero;
+        pauseRect.anchorMax = Vector2.one;
+        pauseRect.offsetMin = Vector2.zero;
+        pauseRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            pausePanel.transform, "JUEGO EN PAUSA",
+            52,
+            new Vector2(.15f, .65f), new Vector2(.85f, .82f),
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        TextUI(
+            pausePanel.transform,
+            "Tu progreso se conserva mientras estás en pausa.",
+            27,
+            new Vector2(.15f, .55f), new Vector2(.85f, .65f),
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        CreatePauseMenuButton(
+            pausePanel.transform, "CONTINUAR",
+            new Vector2(.34f, .39f), new Vector2(.66f, .49f),
+            ResumeGame
+        );
+
+        CreatePauseMenuButton(
+            pausePanel.transform, "REINICIAR PARTIDA",
+            new Vector2(.34f, .25f), new Vector2(.66f, .35f),
+            RestartGame
+        );
+
+        TextUI(
+            pausePanel.transform, "También puedes pulsar P para continuar.",
+            22,
+            new Vector2(.15f, .12f), new Vector2(.85f, .20f),
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        pausePanel.SetActive(false);
+    }
+
+    void CreatePauseMenuButton(
+        Transform parent, string label,
+        Vector2 anchorMin, Vector2 anchorMax,
+        UnityEngine.Events.UnityAction action)
+    {
+        GameObject buttonObject = new GameObject(label);
+        buttonObject.transform.SetParent(parent, false);
+
+        Image buttonImage = buttonObject.AddComponent<Image>();
+        buttonImage.color = new Color(.12f, .55f, .35f, 1f);
+
+        RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
+        buttonRect.anchorMin = anchorMin;
+        buttonRect.anchorMax = anchorMax;
+        buttonRect.offsetMin = Vector2.zero;
+        buttonRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            buttonObject.transform, label,
+            27,
+            Vector2.zero, Vector2.one,
+            Vector2.zero, Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        Button button = buttonObject.AddComponent<Button>();
+        button.targetGraphic = buttonImage;
+        button.onClick.AddListener(action);
+    }
+
+    void PauseGame()
+    {
+        if (!gameStarted || gameOver || isPaused || pausePanel == null)
+            return;
+
+        isPaused = true;
+        pausePanel.SetActive(true);
+        Time.timeScale = 0f;
+        AudioListener.pause = true;
+
+        if (audioPanel)
+            audioPanel.SetActive(false);
+
+        if (controlsPanel)
+            controlsPanel.SetActive(false);
+    }
+
+    void ResumeGame()
+    {
+        if (!isPaused)
+            return;
+
+        isPaused = false;
+        if (pausePanel)
+            pausePanel.SetActive(false);
+
+        AudioListener.pause = false;
+        Time.timeScale = 1f;
+    }
+
+    void RestartGame()
+    {
+        AudioListener.pause = false;
+        Time.timeScale = 1f;
+
+        Scene currentScene = SceneManager.GetActiveScene();
+        SceneManager.LoadScene(currentScene.name);
     }
 
     // MAIN MENU
@@ -1311,6 +1494,11 @@ public class GameBootstrap : MonoBehaviour
             return;
 
         gameStarted = true;
+        if (pauseButtonObject)
+            pauseButtonObject.SetActive(true);
+        isPaused = false;
+        Time.timeScale = 1f;
+        AudioListener.pause = false;
 
         if (playerController != null)
             playerController.CanMove = true;
@@ -1335,8 +1523,8 @@ public class GameBootstrap : MonoBehaviour
         buttonImage.color = new Color(.10f, .30f, .40f, .98f);
 
         var buttonRect = buttonObject.GetComponent<RectTransform>();
-        buttonRect.anchorMin = new Vector2(.84f, .91f);
-        buttonRect.anchorMax = new Vector2(.98f, .99f);
+        buttonRect.anchorMin = new Vector2(.84f, .80f);
+        buttonRect.anchorMax = new Vector2(.98f, .88f);
         buttonRect.offsetMin = Vector2.zero;
         buttonRect.offsetMax = Vector2.zero;
 
@@ -1524,8 +1712,8 @@ public class GameBootstrap : MonoBehaviour
         buttonImage.color = new Color(.10f, .30f, .40f, .98f);
 
         var buttonRect = buttonObject.GetComponent<RectTransform>();
-        buttonRect.anchorMin = new Vector2(.70f, .91f);
-        buttonRect.anchorMax = new Vector2(.82f, .99f);
+        buttonRect.anchorMin = new Vector2(.70f, .80f);
+        buttonRect.anchorMax = new Vector2(.82f, .88f);
         buttonRect.offsetMin = Vector2.zero;
         buttonRect.offsetMax = Vector2.zero;
 
@@ -1562,6 +1750,7 @@ public class GameBootstrap : MonoBehaviour
             + "INTERACTUAR\nE o ESPACIO\n\n"
             + "RESPONDER\nHaz clic en una de las opciones\n\n"
             + "ÁLBUM DE RECUERDOS\nJ para abrirlo y ESC para cerrarlo\n\n"
+            + "PAUSA\nPulsa PAUSAR o la tecla P\n\n"
             + "SONIDO\nPulsa SONIDO para ajustar música y efectos",
             23,
             new Vector2(.08f, .08f), new Vector2(.92f, .82f),
@@ -1757,6 +1946,8 @@ public class GameBootstrap : MonoBehaviour
             if (opportunities <= 0)
             {
                 gameOver = true;
+                if (pauseButtonObject)
+                    pauseButtonObject.SetActive(false);
                 feedback.text =
                     "✕ TE QUEDASTE SIN OPORTUNIDADES\n" +
                     "Puedes reiniciar la partida e intentarlo de nuevo.";
@@ -1778,9 +1969,7 @@ public class GameBootstrap : MonoBehaviour
     {
         if (feedbackMode == 3)
         {
-            // Reload the current scene to restart the complete experience.
-            Scene currentScene = SceneManager.GetActiveScene();
-            SceneManager.LoadScene(currentScene.name);
+            RestartGame();
             return;
         }
 
