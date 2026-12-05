@@ -36,6 +36,16 @@ public class GameBootstrap : MonoBehaviour
     int feedbackMode = 0;
     bool[] done = new bool[3];
 
+    // Obstacles and restricted access.
+    SpriteRenderer accessGateRenderer;
+    BoxCollider2D accessGateCollider;
+    bool accessGateOpen = false;
+
+    // Main menu and player control.
+    PlayerController playerController;
+    GameObject mainMenuPanel;
+    bool gameStarted = false;
+
     string[] qs =
     {
         "¿Qué sector de Bogotá conserva calles y arquitectura colonial?",
@@ -273,6 +283,77 @@ public class GameBootstrap : MonoBehaviour
         g.AddComponent<BoxCollider2D>();
     }
 
+    // ROADWORK BARRIERS: the player must find another route around them.
+    void RoadBarrier(string n, Vector2 p, float width)
+    {
+        var barrier = ColoredBlock(
+            n,
+            p,
+            new Vector2(width, .24f),
+            new Color(.95f, .38f, .08f),
+            6
+        );
+
+        var collider = barrier.AddComponent<BoxCollider2D>();
+        collider.size = new Vector2(1f, 1f);
+
+        int stripeCount = Mathf.Max(3, Mathf.RoundToInt(width * 2f));
+        for (int i = 0; i < stripeCount; i++)
+        {
+            float x = -width * .5f + (i + .5f) * width / stripeCount;
+            if (i % 2 == 0)
+            {
+                var stripe = SpriteObj(
+                    n + " stripe " + i,
+                    whiteSprite,
+                    p + new Vector2(x, 0),
+                    new Vector2(width / stripeCount * .42f, .24f),
+                    7
+                );
+                stripe.GetComponent<SpriteRenderer>().color = Color.white;
+            }
+        }
+    }
+
+    // A locked entrance that opens after completing the Museo del Oro challenge.
+    void CreateAccessGate()
+    {
+        var gate = ColoredBlock(
+            "Acceso restringido - Plaza de Bolivar",
+            new Vector2(7f, -.05f),
+            new Vector2(2.4f, .28f),
+            new Color(.78f, .12f, .10f),
+            7
+        );
+
+        accessGateRenderer = gate.GetComponent<SpriteRenderer>();
+        accessGateCollider = gate.AddComponent<BoxCollider2D>();
+
+        for (int i = -1; i <= 1; i++)
+        {
+            var stripe = SpriteObj(
+                "Access gate stripe " + i,
+                whiteSprite,
+                new Vector2(7f + i * .65f, -.05f),
+                new Vector2(.16f, .28f),
+                8
+            );
+            stripe.GetComponent<SpriteRenderer>().color = Color.white;
+        }
+    }
+
+    void OpenAccessGate()
+    {
+        if (accessGateOpen) return;
+
+        accessGateOpen = true;
+        if (accessGateCollider) accessGateCollider.enabled = false;
+        if (accessGateRenderer)
+            accessGateRenderer.color = new Color(.20f, .65f, .28f);
+
+        Message("¡Acceso desbloqueado! Ya puedes llegar a la Plaza de Bolívar.");
+    }
+
     // ESCENARIO PRINCIPAL
 
     void BuildWorld()
@@ -386,6 +467,13 @@ public class GameBootstrap : MonoBehaviour
 
         AddBogotaDecor();
 
+        // CALLES BLOQUEADAS: roadworks force the player to take another route.
+        RoadBarrier("Obras viales - tramo central", new Vector2(-.5f, -1.5f), 2.2f);
+        RoadBarrier("Obras viales - tramo oriental", new Vector2(5.2f, -1.5f), 2.2f);
+
+        // ACCESO RESTRINGIDO: unlocked after the Museo del Oro challenge.
+        CreateAccessGate();
+
         // PERSONAJE MÁS GRANDE
 
         var p = SpriteObj(
@@ -404,6 +492,9 @@ public class GameBootstrap : MonoBehaviour
 
         p.AddComponent<CircleCollider2D>();
         p.AddComponent<PlayerController>();
+
+        playerController = p.GetComponent<PlayerController>();
+        playerController.CanMove = false;
 
         // RECUERDOS
 
@@ -949,6 +1040,117 @@ public class GameBootstrap : MonoBehaviour
 
         BuildAudioControls(go.transform);
         BuildControlsGuide(go.transform);
+        BuildMainMenu(go.transform);
+    }
+
+    // MAIN MENU
+
+    void BuildMainMenu(Transform parent)
+    {
+        mainMenuPanel = new GameObject("Main Menu");
+        mainMenuPanel.transform.SetParent(parent, false);
+
+        Image background = mainMenuPanel.AddComponent<Image>();
+        background.color = new Color(.025f, .07f, .11f, .96f);
+        background.raycastTarget = true;
+
+        RectTransform backgroundRect =
+            mainMenuPanel.GetComponent<RectTransform>();
+
+        backgroundRect.anchorMin = Vector2.zero;
+        backgroundRect.anchorMax = Vector2.one;
+        backgroundRect.offsetMin = Vector2.zero;
+        backgroundRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            mainMenuPanel.transform,
+            "BOGOTÁ EXPLORA CONMIGO",
+            54,
+            new Vector2(.08f, .72f),
+            new Vector2(.92f, .91f),
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        TextUI(
+            mainMenuPanel.transform,
+            "Descubre la historia y los tesoros culturales de nuestra ciudad.",
+            29,
+            new Vector2(.12f, .59f),
+            new Vector2(.88f, .72f),
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        TextUI(
+            mainMenuPanel.transform,
+            "TU MISIÓN\nRecoge los 3 recuerdos culturales y completa los 3 retos.\n\n"
+            + "CONTROLES\nWASD o flechas: moverte\n"
+            + "E o ESPACIO: interactuar y usar la plataforma\n"
+            + "J: abrir el álbum de recuerdos",
+            25,
+            new Vector2(.20f, .27f),
+            new Vector2(.80f, .57f),
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        GameObject startButtonObject =
+            new GameObject("Start Game Button");
+
+        startButtonObject.transform.SetParent(
+            mainMenuPanel.transform,
+            false
+        );
+
+        Image buttonImage = startButtonObject.AddComponent<Image>();
+        buttonImage.color = new Color(.12f, .55f, .35f, 1f);
+        buttonImage.raycastTarget = true;
+
+        RectTransform buttonRect =
+            startButtonObject.GetComponent<RectTransform>();
+
+        buttonRect.anchorMin = new Vector2(.34f, .10f);
+        buttonRect.anchorMax = new Vector2(.66f, .22f);
+        buttonRect.offsetMin = Vector2.zero;
+        buttonRect.offsetMax = Vector2.zero;
+
+        TextUI(
+            startButtonObject.transform,
+            "INICIAR JUEGO",
+            32,
+            Vector2.zero,
+            Vector2.one,
+            Vector2.zero,
+            Vector2.zero,
+            TextAnchor.MiddleCenter
+        );
+
+        Button startButton = startButtonObject.AddComponent<Button>();
+        startButton.targetGraphic = buttonImage;
+        startButton.onClick.AddListener(StartGame);
+    }
+
+    void StartGame()
+    {
+        if (gameStarted)
+            return;
+
+        gameStarted = true;
+
+        if (playerController != null)
+            playerController.CanMove = true;
+
+        if (mainMenuPanel != null)
+            mainMenuPanel.SetActive(false);
+
+        Message("¡Bienvenido! Explora la plaza y descubre sus tesoros culturales.");
+
+        if (musicOut != null && plazaMusic != null && !musicOut.isPlaying)
+            musicOut.Play();
     }
 
     void BuildAudioControls(Transform parent)
@@ -1294,7 +1496,7 @@ public class GameBootstrap : MonoBehaviour
         return t;
     }
 
-    // PREGUNTAS Y RESPUESTA
+    // PREGUNTAS Y RESPUESTAS
 
     public void Message(string s)
     {
@@ -1314,6 +1516,13 @@ public class GameBootstrap : MonoBehaviour
 
     public void Question(int i, string place)
     {
+        // The Plaza de Bolivar entrance stays locked until the Museo del Oro challenge is done.
+        if (i == 2 && !done[1])
+        {
+            Message("Acceso restringido. Primero completa el reto del Museo del Oro.");
+            return;
+        }
+
         if (done[i])
         {
             Message("Ya completaste el reto de " + place);
@@ -1352,6 +1561,9 @@ public class GameBootstrap : MonoBehaviour
                 audioOut.PlayOneShot(correctSound);
 
             done[i] = true;
+
+            if (i == 1)
+                OpenAccessGate();
 
             // DESBLOQUEAR LUGAR EN EL ÁLBUM
             if (DiscoveryAlbum.Instance != null)
@@ -1425,5 +1637,5 @@ public class GameBootstrap : MonoBehaviour
         if (objective)
             objective.text =
                 "Objetivo: recoge 3 recuerdos y completa 3 retos culturales. Controles: WASD/Flechas · E/Espacio";
-    } 
+    }
 }
